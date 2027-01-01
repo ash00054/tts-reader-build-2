@@ -1,0 +1,11 @@
+.gradle/
+# Leading slashes matter: app/src/.../com/ttsreader/app/build/ is source code and must be committed.
+/build/
+/app/build/
+/app/libs/*.aar
+local.properties
+*.jks
+*.keystore
+*.b64
+.idea/
+*.iml
