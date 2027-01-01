@@ -25,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.horizontalScroll
+import com.ttsreader.app.data.DarkStyle
 import com.ttsreader.app.build.BuildInfo
 import com.ttsreader.app.data.MAX_PRELOAD
 import com.ttsreader.app.data.MAX_RATE
@@ -45,7 +48,7 @@ fun SettingsScreen(vm: ReaderViewModel, onBack: () -> Unit) {
     val settings by vm.settings.collectAsState()
     val voice by vm.voiceState.collectAsState()
 
-    Scaffold { padding ->
+    Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) { padding ->
         Column(
             Modifier.padding(padding).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())
         ) {
@@ -101,10 +104,10 @@ fun SettingsScreen(vm: ReaderViewModel, onBack: () -> Unit) {
                 vm.updateSettings { it.copy(chapterFallback = on) }
             }
             Text("Preload chapters ahead")
-            Description("Downloads upcoming web chapters, up to $MAX_PRELOAD, for smoother reading. Uses more " +
-                "data. EPUBs are already on your phone.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0, 10, 25, MAX_PRELOAD).forEach { count ->
+            Description("Webpage mode only. Keeps the next chapters ready, up to $MAX_PRELOAD, and drops each one " +
+                "once read. Bigger numbers use more data.")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 5, 10, 25, MAX_PRELOAD).forEach { count ->
                     FilterChip(
                         selected = settings.preloadChapters == count,
                         onClick = { vm.updateSettings { it.copy(preloadChapters = count) } },
@@ -114,7 +117,9 @@ fun SettingsScreen(vm: ReaderViewModel, onBack: () -> Unit) {
             }
 
             Heading("Theme")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Light paper")
+            Description(settings.palette.description)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Palette.entries.forEach { palette ->
                     FilterChip(
                         selected = settings.palette == palette,
@@ -124,6 +129,18 @@ fun SettingsScreen(vm: ReaderViewModel, onBack: () -> Unit) {
                 }
             }
             Toggle("Dark mode", "Light text on a dark background.", settings.darkMode) { on -> vm.updateSettings { it.copy(darkMode = on) } }
+
+            Text("Dark style")
+            Description("Used while dark mode is on. " + settings.darkStyle.description)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DarkStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = settings.darkStyle == style,
+                        onClick = { vm.updateSettings { it.copy(darkStyle = style) } },
+                        label = { Text(style.label) },
+                    )
+                }
+            }
 
             Heading("Web page view")
             Toggle("Block ads", "Stops known ad servers in the web page view.", settings.blockAds) { on -> vm.updateSettings { it.copy(blockAds = on) } }

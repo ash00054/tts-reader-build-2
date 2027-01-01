@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ttsreader.app.data.SourceKind
+import com.ttsreader.app.data.Tabs
+import androidx.compose.ui.graphics.Color
 import com.ttsreader.app.reader.Chunk
 import com.ttsreader.app.web.UrlNormalizer
 import com.ttsreader.app.ui.ReaderViewModel
@@ -61,6 +63,11 @@ fun ReaderScreen(vm: ReaderViewModel, onSettings: () -> Unit, onWebPage: (String
         if (uri != null) vm.openEpub(uri)
     }
     val current = state.chunks.getOrNull(state.current)
+    val mode = activeTab?.let(Tabs::mode) ?: SourceKind.WEB
+    val web = mode == SourceKind.WEB
+    val modeTabs = state.tabs.filter { Tabs.mode(it) == mode }
+    val preloadReady by vm.preloadReady.collectAsState()
+    val openEpub = { picker.launch(arrayOf("application/epub+zip")) }
     val playback by vm.playback.collectAsState()
     val context = LocalContext.current
     // Reading works even if notifications are refused; only the controls are hidden then.
@@ -94,6 +101,7 @@ fun ReaderScreen(vm: ReaderViewModel, onSettings: () -> Unit, onWebPage: (String
     val webPage = UrlNormalizer.normalize(address)
 
     Scaffold(
+        containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         bottomBar = {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp)) {
                 if (current != null) {
@@ -121,23 +129,41 @@ fun ReaderScreen(vm: ReaderViewModel, onSettings: () -> Unit, onWebPage: (String
     ) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 16.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("TTS Reader", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                LibraryMenu(
+                    mode = mode,
+                    books = state.tabs.filter { Tabs.mode(it) == SourceKind.EPUB && it.source.isNotEmpty() },
+                    activeId = state.activeId,
+                    hasChapter = state.book != null && !state.loading,
+                    onMode = vm::switchMode,
+                    onBook = { vm.switchMode(SourceKind.EPUB); vm.selectTab(it) },
+                    onOpenEpub = openEpub,
+                    onPrevious = vm::previousChapter,
+                    onNext = vm::nextChapter,
+                )
+                Text(if (web) "Web reader" else "EPUB reader", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontFamily = FontFamily.Serif)
                 OverflowMenu(
                     darkMode = settings.darkMode,
                     onDarkMode = { on -> vm.updateSettings { it.copy(darkMode = on) } },
-                    onWebPage = webPage?.let { url -> { onWebPage(url) } },
+                    onWebPage = webPage?.takeIf { web }?.let { url -> { onWebPage(url) } },
                     onCloseTab = { vm.closeTab(state.activeId) },
                     onSettings = onSettings,
                 )
             }
-            TabBar(state.tabs, state.activeId, vm::selectTab, vm::closeTab, vm::newTab)
-            OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(),
+            TabBar(modeTabs, state.activeId, vm::selectTab, vm::closeTab, vm::newTab)
+            if (web) OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(),
                 label = { Text("Chapter web address") }, singleLine = true)
             Row {
-                TextButton(onClick = { vm.openUrl(address) }, enabled = address.isNotBlank()) { Text("Open page") }
-                TextButton(onClick = { picker.launch(arrayOf("application/epub+zip")) }) { Text("Open EPUB") }
-                TextButton(onClick = { webPage?.let(onWebPage) }, enabled = webPage != null) { Text("View page") }
+                if (web) {
+                    TextButton(onClick = { vm.openUrl(address) }, enabled = address.isNotBlank()) { Text("Open page") }
+                    TextButton(onClick = { webPage?.let(onWebPage) }, enabled = webPage != null) { Text("View page") }
+                } else {
+                    TextButton(onClick = openEpub) { Text("Open EPUB") }
+                }
+            }
+            if (web && settings.preloadChapters > 0 && state.book != null) {
+                Text("$preloadReady of ${settings.preloadChapters} chapters preloaded",
+                    style = MaterialTheme.typography.labelSmall)
             }
             VoiceControl(voice, vm::downloadVoice)
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -147,7 +173,7 @@ fun ReaderScreen(vm: ReaderViewModel, onSettings: () -> Unit, onWebPage: (String
             }
             val chapter = state.book?.chapters?.getOrNull(state.chapter)
             if (chapter == null) {
-                if (!state.loading) Text("Open an EPUB or paste a chapter address to start reading.")
+                if (!state.loading) Text(if (web) "Paste a chapter address to start reading." else "Open an EPUB to start reading.")
             } else {
                 Text(chapter.title, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif)
             }

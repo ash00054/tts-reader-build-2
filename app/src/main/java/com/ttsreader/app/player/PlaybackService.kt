@@ -300,7 +300,7 @@ class PlaybackService : Service() {
         const val STOP = "com.ttsreader.app.STOP"
         private val PLAY_PAUSE_KEYS = setOf(
             KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY,
-            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
         )
         private const val NEXT = "com.ttsreader.app.NEXT"
         private const val PREVIOUS = "com.ttsreader.app.PREVIOUS"

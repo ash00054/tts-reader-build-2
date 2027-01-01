@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import com.ttsreader.app.TtsReaderApp
 import com.ttsreader.app.data.Settings
+import com.ttsreader.app.data.SourceKind
 import com.ttsreader.app.player.PlaybackService
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -30,6 +31,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     fun previousChapter() = session.moveChapter(-1)
     fun selectTab(id: Long) = session.selectTab(id)
     fun newTab() = session.newTab()
+    fun switchMode(mode: SourceKind) = session.switchMode(mode)
+    val preloadReady = session.preloadReady
     fun closeTab(id: Long) = session.closeTab(id)
     fun scrollOf(id: Long) = session.scrollOf(id)
     fun rememberScroll(id: Long, index: Int, offset: Int) = session.rememberScroll(id, index, offset)

@@ -70,10 +70,12 @@ class ReadingSession(private val app: TtsReaderApp) {
 
     private val restore: Job = app.appScope.launch(start = CoroutineStart.LAZY) { restoreTabs() }
 
-    /** Web chapters fetched ahead or just left, by address. Held in memory only. */
-    private val preloaded = object : LinkedHashMap<String, Chapter>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Chapter>) = size > MAX_PRELOAD + 5
-    }
+    /** Web chapters fetched ahead, by address. Read ones are dropped. Held in memory only. */
+    private val preloaded = mutableMapOf<String, Chapter>()
+    private val ready = MutableStateFlow(0)
+    /** How many chapters after the open one are in memory. */
+    val preloadReady: StateFlow<Int> = ready
+    private val lastInMode = mutableMapOf<SourceKind, Long>()
 
     init {
         restore.start()
@@ -86,7 +88,14 @@ class ReadingSession(private val app: TtsReaderApp) {
             state.map { s -> s.book?.takeIf { s.tab?.kind == SourceKind.WEB.name }?.chapters?.firstOrNull() },
             app.currentSettings.map { it.preloadChapters },
         ) { chapter, limit -> chapter to limit }.distinctUntilChanged().collectLatest { (open, limit) ->
-            var url = open?.nextUrl
+            if (open == null) { // an EPUB or an empty tab: keep the web window for the way back
+                ready.value = 0
+                return@collectLatest
+            }
+            val kept = Tabs.window(open.nextUrl, preloaded, limit) { it.nextUrl }
+            preloaded.keys.retainAll(kept)
+            ready.value = kept.size
+            var url = open.nextUrl
             val seen = mutableSetOf<String>()
             while (url != null && seen.size < limit && seen.add(url)) {
                 var chapter = preloaded[url]
@@ -101,6 +110,7 @@ class ReadingSession(private val app: TtsReaderApp) {
                     }
                     preloaded[url] = chapter
                 }
+                ready.value = seen.size
                 url = chapter.nextUrl
             }
         }
@@ -127,6 +137,7 @@ class ReadingSession(private val app: TtsReaderApp) {
             mutableState.update { it.copy(error = "That does not look like a web address") }
             return
         }
+        switchMode(SourceKind.WEB)
         savePosition()
         openWeb(url, place = null)
     }
@@ -137,6 +148,13 @@ class ReadingSession(private val app: TtsReaderApp) {
     }
 
     fun openEpub(uri: Uri) {
+        if (mutableState.value.tabs.isEmpty()) return
+        switchMode(SourceKind.EPUB)
+        // Each book gets its own tab, so switching between books is one tap.
+        if (mutableState.value.tabs.first { it.id == mutableState.value.activeId }.source.isNotEmpty()) {
+            val empty = mutableState.value.tabs.firstOrNull { Tabs.mode(it) == SourceKind.EPUB && it.source.isEmpty() }
+            if (empty != null) selectTab(empty.id) else newTab()
+        }
         savePosition()
         retry = { openEpub(uri) }
         load {
@@ -173,11 +191,26 @@ class ReadingSession(private val app: TtsReaderApp) {
         activate(id, mutableState.value.tabs)
     }
 
-    fun newTab() {
+    private fun currentMode() = mutableState.value.run {
+        tabs.firstOrNull { it.id == activeId }?.let(Tabs::mode) ?: SourceKind.WEB
+    }
+
+    /** Goes to the tab last used in that mode, or a new one. Playback pauses first. */
+    fun switchMode(mode: SourceKind) {
+        val now = mutableState.value
+        if (now.tabs.isEmpty() || currentMode() == mode) return
+        val mine = now.tabs.filter { Tabs.mode(it) == mode }
+        val target = mine.firstOrNull { it.id == lastInMode[mode] } ?: mine.lastOrNull()
+        if (target != null) selectTab(target.id) else addTab(mode)
+    }
+
+    fun newTab() = addTab(currentMode())
+
+    private fun addTab(mode: SourceKind) {
         if (mutableState.value.tabs.isEmpty()) return // still being restored
         leaveTab()
         val tabs = mutableState.value.tabs
-        val tab = Tabs.blank(tabs)
+        val tab = Tabs.blank(tabs, mode)
         app.reading.saveTab(tab)
         activate(tab.id, tabs + tab)
     }
@@ -189,9 +222,10 @@ class ReadingSession(private val app: TtsReaderApp) {
         if (active) leaveTab()
         val before = mutableState.value.tabs
         var tabs = before.filterNot { it.id == id }
-        var next = Tabs.neighbour(before, id)
+        val mode = Tabs.mode(before.first { it.id == id })
+        var next = Tabs.neighbour(before.filter { Tabs.mode(it) == mode }, id)
         if (next == null) {
-            next = Tabs.blank(before).also { tabs = listOf(it); app.reading.saveTab(it) }
+            next = Tabs.blank(before, mode).also { tabs = tabs + it; app.reading.saveTab(it) }
         }
         scroll.remove(id)
         app.reading.deleteTab(id)
@@ -200,6 +234,7 @@ class ReadingSession(private val app: TtsReaderApp) {
 
     private fun leaveTab() {
         beforeTabSwitch?.invoke()
+        lastInMode[currentMode()] = mutableState.value.activeId
         savePosition()
         loadJob?.cancel()
     }
@@ -307,7 +342,8 @@ class ReadingSession(private val app: TtsReaderApp) {
     fun step(delta: Int) {
         val now = mutableState.value
         if (delta < 0 && now.current == 0 && app.currentSettings.value.autoPrevious) {
-            if (!now.loading) moveChapter(-1, atEnd = true)
+            // While playing, start at the top: from the last sentence it would jump straight forward again.
+            if (!now.loading) moveChapter(-1, atEnd = !app.playback.value.playing)
         } else {
             select(now.current + delta)
         }
@@ -324,7 +360,7 @@ class ReadingSession(private val app: TtsReaderApp) {
             val fallback = app.currentSettings.value.chapterFallback
             if (url == null && !fallback) return
             savePosition()
-            preloaded[tab.source] = chapter
+            books.remove(tab.source) // a read chapter is not kept in memory
             retry = { moveChapter(step, atEnd) }
             // A new chapter starts at its top, even if it was read before.
             val place = if (atEnd) Position(0, Int.MAX_VALUE, Int.MAX_VALUE) else Position()
@@ -369,7 +405,6 @@ class ReadingSession(private val app: TtsReaderApp) {
         val found = chapter ?: throw failure
             ?: IOException(if (step > 0) "Could not open a next chapter" else "Could not open a previous chapter")
         val target = url ?: return
-        preloaded[target] = found
         books[target] = Book(found.title, listOf(found))
         open(id, SourceKind.WEB.name, target, place)
     }

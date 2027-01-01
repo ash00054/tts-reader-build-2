@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
             val settings by reader.settings.collectAsState()
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var webAddress by rememberSaveable { mutableStateOf<String?>(null) }
-            ReaderTheme(settings.palette, settings.darkMode) {
+            ReaderTheme(settings.palette, settings.darkMode, settings.darkStyle) {
                 val address = webAddress
                 if (showSettings) {
                     BackHandler { showSettings = false }

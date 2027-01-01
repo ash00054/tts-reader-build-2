@@ -38,6 +38,7 @@ class SettingsStore(context: Context) {
         val autoPrevious = booleanPreferencesKey("auto_previous")
         val fallback = booleanPreferencesKey("chapter_fallback")
         val preload = intPreferencesKey("preload_chapters")
+        val darkStyle = stringPreferencesKey("dark_style")
         val activeTab = longPreferencesKey("active_tab")
     }
 
@@ -60,6 +61,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.resume] = next.resumeLast
             prefs[Keys.palette] = next.palette.name
             prefs[Keys.dark] = next.darkMode
+            prefs[Keys.darkStyle] = next.darkStyle.name
             prefs[Keys.sfx] = next.soundEffects
             prefs[Keys.ads] = next.blockAds
             prefs[Keys.popups] = next.blockPopups
@@ -82,6 +84,7 @@ class SettingsStore(context: Context) {
             resumeLast = prefs[Keys.resume] ?: d.resumeLast,
             palette = Palette.entries.firstOrNull { it.name == prefs[Keys.palette] } ?: d.palette,
             darkMode = prefs[Keys.dark] ?: d.darkMode,
+            darkStyle = DarkStyle.entries.firstOrNull { it.name == prefs[Keys.darkStyle] } ?: d.darkStyle,
             soundEffects = prefs[Keys.sfx] ?: d.soundEffects,
             blockAds = prefs[Keys.ads] ?: d.blockAds,
             blockPopups = prefs[Keys.popups] ?: d.blockPopups,

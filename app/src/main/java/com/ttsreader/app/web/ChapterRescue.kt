@@ -81,13 +81,15 @@ class ChapterRescue(private val context: Context) {
     private fun click(step: Int): String {
         val rel = if (step > 0) "next" else "prev"
         val word = if (step > 0) "next" else "prev(ious)?"
+        val marks = if (step > 0) HtmlChapterParser.NEXT_MARKS else HtmlChapterParser.PREVIOUS_MARKS
         return """
             (function () {
-              var label = /^\W*$word(\s+(chapter|part|episode))?\W*$/i;
+              var label = /^\W*$word(\s+(chapter|chap\.?|ch\.?|part|episode))?\W*$/i;
               var el = document.querySelector('a[rel=$rel]') ||
                 Array.prototype.find.call(document.querySelectorAll('a,button,[role=button]'), function (e) {
                   return label.test((e.textContent || '').trim()) || label.test(e.getAttribute('aria-label') || '');
                 });
+              el = el || document.querySelector('$marks');
               if (el) { el.removeAttribute('target'); el.click(); return true; }
               var head = document.querySelector('link[rel=$rel]');
               if (head && head.href) { location.href = head.href; return true; }

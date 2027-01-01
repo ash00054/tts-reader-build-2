@@ -4,7 +4,21 @@ import com.ttsreader.app.reader.Chunk
 
 enum class SourceKind { EPUB, WEB }
 
-enum class Palette { PAPER, SEPIA, PARCHMENT }
+enum class Palette(val description: String) {
+    PAPER("Warm cream, like a new paperback."),
+    SEPIA("Soft tan with brown ink."),
+    PARCHMENT("Deeper yellow, like an old manuscript."),
+    LINEN("Near-white with neutral ink."),
+    MINT("Pale green that cuts glare."),
+}
+
+enum class DarkStyle(val label: String, val description: String) {
+    WARM("Warm", "Dark brown with cream text."),
+    MIDNIGHT("Midnight", "Deep blue with cool text."),
+    BLACK("Black", "True black, which saves power on OLED screens."),
+    DOTS("Dots", "Charcoal with a faint dot pattern."),
+    LINES("Ruled", "Navy with faint ruled lines."),
+}
 
 const val MIN_RATE = 0.5f
 const val MAX_RATE = 2.0f
@@ -23,6 +37,7 @@ data class Settings(
     val resumeLast: Boolean = true,
     val palette: Palette = Palette.PAPER,
     val darkMode: Boolean = false,
+    val darkStyle: DarkStyle = DarkStyle.WARM,
     val soundEffects: Boolean = false,
     val blockAds: Boolean = true,
     val blockPopups: Boolean = true,
@@ -33,7 +48,7 @@ data class Settings(
     val autoNext: Boolean = true,
     val autoPrevious: Boolean = false,
     val chapterFallback: Boolean = true,
-    val preloadChapters: Int = MAX_PRELOAD,
+    val preloadChapters: Int = 10,
 )
 
 /** A place in a book. charOffset counts from the start of the chapter's text. */

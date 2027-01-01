@@ -7,14 +7,14 @@ import org.jsoup.nodes.TextNode
 /** Picks the story out of a web page. */
 object HtmlChapterParser {
     private val clutterName = Regex("(?i)(comments?|sidebar|advert(isement)?|ads?|share|sharing|related|promo)([-_].*)?")
-    private val nextText = Regex("(?i)^\\W*next(\\s+(chapter|part|episode))?\\W*$")
-    private val previousText = Regex("(?i)^\\W*prev(ious)?(\\s+(chapter|part|episode))?\\W*$")
+    private val nextText = Regex("(?i)^\\W*next(\\s+(chapter|chap\\.?|ch\\.?|part|episode))?\\W*$")
+    private val previousText = Regex("(?i)^\\W*prev(ious)?(\\s+(chapter|chap\\.?|ch\\.?|part|episode))?\\W*$")
     private val inline = setOf("p", "a", "b", "i", "em", "strong", "span", "font", "u", "small", "sup", "sub", "q", "cite")
 
     /** Changes the document it is given. Returns null if there is no readable text. */
     fun parse(document: Document): Chapter? {
-        val next = link(document, "next", nextText) // read before navigation is removed
-        val previous = link(document, "prev", previousText)
+        val next = link(document, "next", nextText, NEXT_MARKS) // read before navigation is removed
+        val previous = link(document, "prev(ious)?", previousText, PREVIOUS_MARKS)
         val title = document.selectFirst("h1")?.text()?.takeIf { it.isNotBlank() } ?: document.title()
         val body = document.body()
 
@@ -49,11 +49,23 @@ object HtmlChapterParser {
         return score
     }
 
-    private fun link(document: Document, rel: String, text: Regex): String? {
-        val found = document.selectFirst("link[rel=$rel], a[rel=$rel]")
-            ?: document.select("a[href]").firstOrNull { text.matches(it.text().trim()) }
-        return found?.absUrl("href")?.takeIf {
-            (it.startsWith("http://") || it.startsWith("https://")) && it != document.location()
+    /** Best evidence first. A match with no usable address does not hide a later one. */
+    private fun link(document: Document, rel: String, text: Regex, marks: String): String? {
+        val anchors = document.select("a[href]")
+        val candidates = document.select("link[rel~=(?i)\\b$rel\\b], a[rel~=(?i)\\b$rel\\b]") +
+            anchors.filter { a -> listOf(a.text(), a.attr("title"), a.attr("aria-label")).any { text.matches(it.trim()) } } +
+            document.select(marks)
+        return candidates.firstNotNullOfOrNull { element ->
+            element.absUrl("href").takeIf {
+                (it.startsWith("http://") || it.startsWith("https://")) &&
+                    it.substringBefore('#') != document.location().substringBefore('#')
+            }
         }
     }
+
+    /** Ids and classes that story sites commonly give their chapter buttons. */
+    const val NEXT_MARKS = "a#next_chap, a.next_chap, a#next-chapter, a.next-chapter, a.nextchap, " +
+        "a.btn-next, a.next_page, .nav-next a"
+    const val PREVIOUS_MARKS = "a#prev_chap, a.prev_chap, a#prev-chapter, a.prev-chapter, a.prevchap, " +
+        "a.btn-prev, a.prev_page, .nav-previous a"
 }
