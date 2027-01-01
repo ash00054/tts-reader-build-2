@@ -34,9 +34,12 @@ class ChapterRescue(private val context: Context) {
             if (crashed) return null
             view.loadUrl(from)
             val clicked = withTimeoutOrNull(PAGE_MILLIS) {
-                while (!crashed) {
+                var misses = 0
+                while (!crashed && misses < MISSES_ON_A_LOADED_PAGE) {
                     delay(POLL_MILLIS)
                     if (evaluate(view, click(step)) == "true") return@withTimeoutOrNull true
+                    // No link on a finished page means this is the first or last chapter.
+                    if (evaluate(view, "document.readyState") == "complete") misses++
                 }
                 false
             }
@@ -54,7 +57,7 @@ class ChapterRescue(private val context: Context) {
             while (!crashed()) {
                 delay(POLL_MILLIS)
                 val url = view.url ?: continue
-                if (url == from || !url.startsWith("http")) continue
+                if (url == from || url == view.failedUrl || !url.startsWith("http")) continue
                 val html = evaluate(view, "document.documentElement.outerHTML") ?: continue
                 val chapter = withContext(Dispatchers.Default) { HtmlChapterParser.parse(Jsoup.parse(html, url)) }
                     ?: continue
@@ -96,5 +99,6 @@ class ChapterRescue(private val context: Context) {
     private companion object {
         const val PAGE_MILLIS = 20_000L
         const val POLL_MILLIS = 750L
+        const val MISSES_ON_A_LOADED_PAGE = 5
     }
 }

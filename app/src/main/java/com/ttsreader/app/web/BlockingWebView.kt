@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -27,6 +28,10 @@ class BlockingWebView(
     @Volatile private var blocking = Blocking(ads = true, popups = true, images = true)
     private var applied: Blocking? = null
 
+    /** The address of the latest page if it failed to load, so an error page is not read as a story. */
+    @Volatile var failedUrl: String? = null
+        private set
+
     init {
         settings.javaScriptEnabled = true // many story sites need it
         settings.domStorageEnabled = true
@@ -38,7 +43,18 @@ class BlockingWebView(
         settings.loadWithOverviewMode = true
 
         webViewClient = object : WebViewClient() {
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) failedUrl = request.url.toString()
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse,
+            ) {
+                if (request.isForMainFrame) failedUrl = request.url.toString()
+            }
+
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.isForMainFrame) failedUrl = null // a new attempt, e.g. after a browser check
                 if (blocking.ads && AdBlocker.isAd(request.url.host)) {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
