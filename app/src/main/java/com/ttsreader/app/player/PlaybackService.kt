@@ -80,8 +80,7 @@ class PlaybackService : Service() {
                     AudioManager.AUDIOFOCUS_LOSS -> pause()
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (job?.isActive == true) {
-                        pause()
-                        resumeOnFocus = true
+                        pause(resumeLater = true)
                     }
                     AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnFocus) play()
                 }
@@ -183,8 +182,9 @@ class PlaybackService : Service() {
         publish()
     }
 
-    private fun pause() {
-        resumeOnFocus = false
+    /** resumeLater keeps our claim on the audio, so Android tells us when a call or alert has ended. */
+    private fun pause(resumeLater: Boolean = false) {
+        resumeOnFocus = resumeLater
         job?.cancel()
         releaseAudio()
         app.session.savePosition()
