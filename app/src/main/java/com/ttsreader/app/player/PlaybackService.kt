@@ -20,6 +20,7 @@ import android.media.session.PlaybackState as MediaPlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.view.KeyEvent
 import com.ttsreader.app.MainActivity
 import com.ttsreader.app.R
 import com.ttsreader.app.TtsReaderApp
@@ -89,6 +90,13 @@ class PlaybackService : Service() {
 
         media = MediaSession(this, "TtsReader")
         media.setCallback(object : MediaSession.Callback() {
+            // Hardware buttons only: the notification and on-screen buttons never come through here.
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                @Suppress("DEPRECATION")
+                val key = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                if (app.currentSettings.value.lockEarbudTaps && key?.keyCode in PLAY_PAUSE_KEYS) return true
+                return super.onMediaButtonEvent(mediaButtonIntent)
+            }
             override fun onPlay() = play()
             override fun onPause() = pause()
             override fun onStop() = shutDown()
@@ -198,7 +206,7 @@ class PlaybackService : Service() {
     }
 
     private fun skip(step: Int) {
-        app.session.select(app.session.state.value.current + step)
+        app.session.step(step)
     }
 
     private fun shutDown() {
@@ -290,6 +298,10 @@ class PlaybackService : Service() {
         const val PLAY = "com.ttsreader.app.PLAY"
         const val PAUSE = "com.ttsreader.app.PAUSE"
         const val STOP = "com.ttsreader.app.STOP"
+        private val PLAY_PAUSE_KEYS = setOf(
+            KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        )
         private const val NEXT = "com.ttsreader.app.NEXT"
         private const val PREVIOUS = "com.ttsreader.app.PREVIOUS"
         private const val CHANNEL = "playback"

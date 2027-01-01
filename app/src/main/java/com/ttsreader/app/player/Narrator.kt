@@ -1,9 +1,11 @@
 package com.ttsreader.app.player
 
 import com.ttsreader.app.TtsReaderApp
+import com.ttsreader.app.data.MAX_SPEED
+import com.ttsreader.app.data.MAX_SYNTHESIS_SPEED
+import com.ttsreader.app.data.MIN_RATE
 import com.ttsreader.app.data.Settings
 import com.ttsreader.app.data.VoiceState
-import com.ttsreader.app.data.clampRate
 import com.ttsreader.app.reader.Emotion
 import com.ttsreader.app.reader.Script
 import com.ttsreader.app.reader.Utterance
@@ -21,7 +23,7 @@ data class PlaybackState(
     val message: String? = null,
 )
 
-/** Reads from the current sentence to the end of the book. Runs until cancelled. */
+/** Reads from the current sentence to the end of the chapter, or of the book with auto-next on. Runs until cancelled. */
 class Narrator(
     private val app: TtsReaderApp,
     private val settings: StateFlow<Settings>,
@@ -57,6 +59,7 @@ class Narrator(
                 session.select(line.chunk)
                 play(line, clip)
             }
+            if (!settings.value.autoNext) return
             advancing = true
             try {
                 if (!session.advanceChapter()) return
@@ -71,7 +74,8 @@ class Narrator(
         val speed = ProsodyMapper.map(line.feeling).speedFor(now.speed)
         if (now.phoneVoice || app.voice.state.value != VoiceState.Installed) return Clip(null, speed)
         return try {
-            Clip(kokoro.synthesize(line.text, VoiceCast.voiceFor(line.speaker, now.narratorVoice), speed), speed)
+            val made = speed.coerceAtMost(MAX_SYNTHESIS_SPEED)
+            Clip(kokoro.synthesize(line.text, VoiceCast.voiceFor(line.speaker, now.narratorVoice), made), made)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -105,7 +109,7 @@ class Narrator(
             PcmPlayer.play(audio) {
                 val now = settings.value
                 // The audio already carries madeAt; only the difference is applied while playing.
-                clampRate(prosody.speedFor(now.speed) / clip.madeAt) to prosody.pitchFor(now.pitch)
+                (prosody.speedFor(now.speed) / clip.madeAt).coerceIn(MIN_RATE / MAX_SYNTHESIS_SPEED, MAX_SPEED) to prosody.pitchFor(now.pitch)
             }
         }
         app.playback.update { it.copy(preparing = true) } // until the next one starts

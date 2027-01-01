@@ -84,7 +84,7 @@ class VoiceTest {
         }
         val neutral = ProsodyMapper.map(Feeling(Emotion.NEUTRAL))
         assertEquals(1f, neutral.speedFor(1f)); assertEquals(1f, neutral.pitchFor(1f)); assertEquals(null, neutral.cue)
-        assertEquals(2f, ProsodyMapper.map(Feeling(Emotion.SHOUT, 1f)).speedFor(1.9f))
+        assertEquals(4f, ProsodyMapper.map(Feeling(Emotion.SHOUT, 1f)).speedFor(3.9f))
     }
 
     @Test fun charactersKeepTheirOwnVoice() {

@@ -3,23 +3,31 @@ package com.ttsreader.app.data
 import android.net.Uri
 import com.ttsreader.app.TtsReaderApp
 import com.ttsreader.app.reader.Book
+import com.ttsreader.app.reader.Chapter
 import com.ttsreader.app.reader.Chunk
 import com.ttsreader.app.reader.Chunker
 import com.ttsreader.app.reader.EpubReader
 import com.ttsreader.app.reader.WebChapterLoader
+import com.ttsreader.app.web.ChapterRescue
 import com.ttsreader.app.web.UrlNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /** The tabs, and the loaded chapter of the active one. tab is null until something has loaded. */
 data class ReaderState(
@@ -40,7 +48,8 @@ data class ReaderState(
  * All calls are made on the main thread.
  */
 class ReadingSession(private val app: TtsReaderApp) {
-    private val web = WebChapterLoader(app.http)
+    private val web = WebChapterLoader(app.http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build())
+    private val rescue = ChapterRescue(app)
     private val booksDir = File(app.filesDir, "books")
     private var loadJob: Job? = null
     private var retry: (() -> Unit)? = null
@@ -61,8 +70,40 @@ class ReadingSession(private val app: TtsReaderApp) {
 
     private val restore: Job = app.appScope.launch(start = CoroutineStart.LAZY) { restoreTabs() }
 
+    /** Web chapters fetched ahead or just left, by address. Held in memory only. */
+    private val preloaded = object : LinkedHashMap<String, Chapter>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Chapter>) = size > MAX_PRELOAD + 5
+    }
+
     init {
         restore.start()
+        app.appScope.launch { preload() }
+    }
+
+    /** Restarts from the open chapter whenever it, or the preload setting, changes. */
+    private suspend fun preload() {
+        combine(
+            state.map { s -> s.book?.takeIf { s.tab?.kind == SourceKind.WEB.name }?.chapters?.firstOrNull() },
+            app.currentSettings.map { it.preloadChapters },
+        ) { chapter, limit -> chapter to limit }.distinctUntilChanged().collectLatest { (open, limit) ->
+            var url = open?.nextUrl
+            val seen = mutableSetOf<String>()
+            while (url != null && seen.size < limit && seen.add(url)) {
+                var chapter = preloaded[url]
+                if (chapter == null) {
+                    delay(PRELOAD_GAP_MILLIS) // one request at a time, without hammering the site
+                    chapter = try {
+                        web.load(url)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        return@collectLatest // the move itself will report it, or use the fallback
+                    }
+                    preloaded[url] = chapter
+                }
+                url = chapter.nextUrl
+            }
+        }
     }
 
     private suspend fun restoreTabs() {
@@ -262,27 +303,75 @@ class ReadingSession(private val app: TtsReaderApp) {
         app.reading.save(updated)
     }
 
-    fun moveChapter(step: Int) {
+    /** One sentence on or back. With auto-previous on, going back from the first one changes chapter. */
+    fun step(delta: Int) {
+        val now = mutableState.value
+        if (delta < 0 && now.current == 0 && app.currentSettings.value.autoPrevious) {
+            if (!now.loading) moveChapter(-1, atEnd = true)
+        } else {
+            select(now.current + delta)
+        }
+    }
+
+    /** atEnd lands on the last sentence, for reading backwards. */
+    fun moveChapter(step: Int, atEnd: Boolean = false) {
         val now = mutableState.value
         val tab = now.tab ?: return
         val book = now.book ?: return
         if (tab.kind == SourceKind.WEB.name) {
             val chapter = book.chapters[now.chapter]
-            val url = (if (step > 0) chapter.nextUrl else chapter.previousUrl) ?: return
+            val url = if (step > 0) chapter.nextUrl else chapter.previousUrl
+            val fallback = app.currentSettings.value.chapterFallback
+            if (url == null && !fallback) return
             savePosition()
+            preloaded[tab.source] = chapter
+            retry = { moveChapter(step, atEnd) }
             // A new chapter starts at its top, even if it was read before.
-            openWeb(url, Position())
+            val place = if (atEnd) Position(0, Int.MAX_VALUE, Int.MAX_VALUE) else Position()
+            load { openChapter(tab.id, tab.source, url, step, chapter, place, fallback) }
             return
         }
         val index = now.chapter + step
         if (index !in book.chapters.indices) return
         val paragraphs = book.chapters[index].paragraphs
+        val chunks = Chunker.chunks(paragraphs)
         scroll.remove(tab.id)
         mutableState.value = now.copy(
             tab = tab.copy(scrollIndex = -1, scrollOffset = 0),
-            chapter = index, paragraphs = paragraphs, chunks = Chunker.chunks(paragraphs), current = 0,
+            chapter = index, paragraphs = paragraphs, chunks = chunks,
+            current = if (atEnd) (chunks.size - 1).coerceAtLeast(0) else 0,
         )
         savePosition()
+    }
+
+    /** Preloaded copy, then a direct download, then (if allowed) the page itself in a hidden view. */
+    private suspend fun openChapter(
+        id: Long, from: String, direct: String?, step: Int, old: Chapter, place: Position, fallback: Boolean,
+    ) {
+        var url = direct
+        var chapter = direct?.let { preloaded[it] }
+        var failure: Exception? = null
+        if (chapter == null && direct != null) {
+            try {
+                chapter = web.load(direct)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+            }
+        }
+        if (chapter == null && fallback) {
+            rescue.fetch(from, direct, step, old)?.let {
+                url = it.url
+                chapter = it.chapter
+            }
+        }
+        val found = chapter ?: throw failure
+            ?: IOException(if (step > 0) "Could not open a next chapter" else "Could not open a previous chapter")
+        val target = url ?: return
+        preloaded[target] = found
+        books[target] = Book(found.title, listOf(found))
+        open(id, SourceKind.WEB.name, target, place)
     }
 
     /** For playback reaching the end of a chapter. False when there is no next one or it failed to load. */
@@ -292,5 +381,9 @@ class ReadingSession(private val app: TtsReaderApp) {
         awaitLoad()
         val after = mutableState.value
         return after.book !== before.book || after.chapter != before.chapter
+    }
+
+    private companion object {
+        const val PRELOAD_GAP_MILLIS = 1000L
     }
 }

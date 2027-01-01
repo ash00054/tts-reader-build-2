@@ -16,7 +16,7 @@ object PcmPlayer {
             audio.sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT
         )
         check(minimum > 0) { "This phone cannot play ${audio.sampleRate} Hz audio" }
-        val bufferBytes = maxOf(minimum * 2, audio.sampleRate * 4 / 2)
+        val bufferBytes = maxOf(minimum * 4, audio.sampleRate * 4) // room for 4x playback
         // Trailing silence: fills the buffer so short words start, and leaves a breath between pieces.
         val padded = audio.samples.copyOf(audio.samples.size + maxOf(bufferBytes / 4, audio.sampleRate / 4))
         val track = AudioTrack.Builder()

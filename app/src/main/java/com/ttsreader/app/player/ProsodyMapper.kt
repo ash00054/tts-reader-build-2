@@ -1,6 +1,7 @@
 package com.ttsreader.app.player
 
 import com.ttsreader.app.data.clampRate
+import com.ttsreader.app.data.clampSpeed
 import com.ttsreader.app.reader.Emotion
 import com.ttsreader.app.reader.Feeling
 
@@ -8,7 +9,7 @@ enum class SoundCue { ALERT, CHIME }
 
 /** speed multiplies the reader's speed setting; pitch is added to the pitch setting. */
 data class Prosody(val speed: Float, val pitch: Float, val cue: SoundCue?) {
-    fun speedFor(setting: Float): Float = clampRate(setting * speed)
+    fun speedFor(setting: Float): Float = clampSpeed(setting * speed)
     fun pitchFor(setting: Float): Float = clampRate(setting + pitch)
 }
 

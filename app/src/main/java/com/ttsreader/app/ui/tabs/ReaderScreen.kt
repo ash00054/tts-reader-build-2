@@ -112,8 +112,8 @@ fun ReaderScreen(vm: ReaderViewModel, onSettings: () -> Unit, onWebPage: (String
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = vm::previousChapter) { Text("« Chapter") }
-                    TextButton(onClick = { vm.select(state.current - 1) }) { Text("‹ Back") }
-                    TextButton(onClick = { vm.select(state.current + 1) }) { Text("Next ›") }
+                    TextButton(onClick = { vm.step(-1) }) { Text("‹ Back") }
+                    TextButton(onClick = { vm.step(1) }) { Text("Next ›") }
                     TextButton(onClick = vm::nextChapter) { Text("Chapter »") }
                 }
             }

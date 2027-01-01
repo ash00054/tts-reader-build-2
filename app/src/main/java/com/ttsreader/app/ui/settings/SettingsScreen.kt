@@ -26,11 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ttsreader.app.build.BuildInfo
+import com.ttsreader.app.data.MAX_PRELOAD
 import com.ttsreader.app.data.MAX_RATE
+import com.ttsreader.app.data.MAX_SPEED
 import com.ttsreader.app.data.MIN_RATE
 import com.ttsreader.app.data.Palette
 import com.ttsreader.app.data.VoiceState
-import com.ttsreader.app.data.clampRate
 import com.ttsreader.app.player.VoiceCast
 import com.ttsreader.app.ui.ReaderViewModel
 import com.ttsreader.app.ui.tabs.VoiceControl
@@ -52,18 +53,19 @@ fun SettingsScreen(vm: ReaderViewModel, onBack: () -> Unit) {
             Text("Settings", style = MaterialTheme.typography.headlineSmall)
 
             Heading("Audio")
-            Text("Speed and pitch change the voice while it is speaking.")
-            RateSlider("Speed", settings.speed) { value -> vm.updateSettings { it.copy(speed = value) } }
-            RateSlider("Pitch", settings.pitch) { value -> vm.updateSettings { it.copy(pitch = value) } }
-            Toggle("Sound effects", settings.soundEffects) { on ->
+            RateSlider("Speed", settings.speed, MAX_SPEED,
+                "How fast the book is read, up to 4×. Above 2× the voice may pause while it catches up.") { value -> vm.updateSettings { it.copy(speed = value) } }
+            RateSlider("Pitch", settings.pitch, MAX_RATE, "Makes the voice higher or lower.") { value -> vm.updateSettings { it.copy(pitch = value) } }
+            Toggle("Sound effects", "Plays a short cue for shouting and joyful lines.", settings.soundEffects) { on ->
                 vm.updateSettings { it.copy(soundEffects = on) }
             }
             if (voice == VoiceState.Installed) Text("British voice installed")
             else VoiceControl(voice, vm::downloadVoice)
-            Toggle("Use the phone's own voice instead", settings.phoneVoice) { on ->
+            Toggle("Use the phone's own voice instead", "Reads with your phone's speech engine, not the British voice.", settings.phoneVoice) { on ->
                 vm.updateSettings { it.copy(phoneVoice = on) }
             }
             Text("Narrator (British voice)")
+            Description("Who reads everything that is not dialogue.")
             VoiceCast.voices.chunked(4).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (id, name) ->
@@ -77,8 +79,38 @@ fun SettingsScreen(vm: ReaderViewModel, onBack: () -> Unit) {
             }
 
             Heading("Reading")
-            Toggle("Reopen last book on start", settings.resumeLast) { on ->
+            Toggle("Reopen last book on start", "Opens where you left off when the app starts.", settings.resumeLast) { on ->
                 vm.updateSettings { it.copy(resumeLast = on) }
+            }
+
+            Toggle("Lock earbud play/pause", "Ignores play/pause taps from Bluetooth earbuds and headset buttons. " +
+                "On-screen and notification buttons still work.", settings.lockEarbudTaps) { on ->
+                vm.updateSettings { it.copy(lockEarbudTaps = on) }
+            }
+
+            Heading("Chapters")
+            Toggle("Force auto-next chapter", "Moves to the next chapter when this one ends.", settings.autoNext) { on ->
+                vm.updateSettings { it.copy(autoNext = on) }
+            }
+            Toggle("Force auto-previous chapter", "Going back from the first sentence opens the end of the " +
+                "previous chapter.", settings.autoPrevious) { on ->
+                vm.updateSettings { it.copy(autoPrevious = on) }
+            }
+            Toggle("Fallback auto-open and read", "If a web chapter will not load, opens its page in the " +
+                "background, follows the next or previous link and carries on reading.", settings.chapterFallback) { on ->
+                vm.updateSettings { it.copy(chapterFallback = on) }
+            }
+            Text("Preload chapters ahead")
+            Description("Downloads upcoming web chapters, up to $MAX_PRELOAD, for smoother reading. Uses more " +
+                "data. EPUBs are already on your phone.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 10, 25, MAX_PRELOAD).forEach { count ->
+                    FilterChip(
+                        selected = settings.preloadChapters == count,
+                        onClick = { vm.updateSettings { it.copy(preloadChapters = count) } },
+                        label = { Text(if (count == 0) "Off" else "$count") },
+                    )
+                }
             }
 
             Heading("Theme")
@@ -91,12 +123,12 @@ fun SettingsScreen(vm: ReaderViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-            Toggle("Dark mode", settings.darkMode) { on -> vm.updateSettings { it.copy(darkMode = on) } }
+            Toggle("Dark mode", "Light text on a dark background.", settings.darkMode) { on -> vm.updateSettings { it.copy(darkMode = on) } }
 
             Heading("Web page view")
-            Toggle("Block ads", settings.blockAds) { on -> vm.updateSettings { it.copy(blockAds = on) } }
-            Toggle("Block pop-ups", settings.blockPopups) { on -> vm.updateSettings { it.copy(blockPopups = on) } }
-            Toggle("Load images", settings.loadImages) { on -> vm.updateSettings { it.copy(loadImages = on) } }
+            Toggle("Block ads", "Stops known ad servers in the web page view.", settings.blockAds) { on -> vm.updateSettings { it.copy(blockAds = on) } }
+            Toggle("Block pop-ups", "Stops pages from opening new windows.", settings.blockPopups) { on -> vm.updateSettings { it.copy(blockPopups = on) } }
+            Toggle("Load images", "Turn off to save data in the web page view.", settings.loadImages) { on -> vm.updateSettings { it.copy(loadImages = on) } }
 
             Heading("About")
             Text("Version ${BuildInfo.version}")
@@ -111,16 +143,24 @@ private fun Heading(text: String) {
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
+private fun Toggle(label: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label)
+            Description(description)
+        }
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
+@Composable
+private fun Description(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 /** Follows the finger while dragging and saves on release. */
 @Composable
-private fun RateSlider(label: String, value: Float, onSave: (Float) -> Unit) {
+private fun RateSlider(label: String, value: Float, max: Float, description: String, onSave: (Float) -> Unit) {
     var shown by remember(value) { mutableFloatStateOf(value) }
     LaunchedEffect(shown) {
         delay(150)
@@ -130,11 +170,12 @@ private fun RateSlider(label: String, value: Float, onSave: (Float) -> Unit) {
         Text("$label ${String.format(Locale.US, "%.2f", shown)}×", Modifier.weight(1f))
         TextButton(onClick = { shown = 1f; onSave(1f) }) { Text("Reset") }
     }
+    Description(description)
     Slider(
         value = shown,
         // Saved in steps of 0.05 while dragging, so speech follows the finger.
-        onValueChange = { shown = clampRate((it * 20).roundToInt() / 20f) },
-        valueRange = MIN_RATE..MAX_RATE,
+        onValueChange = { shown = ((it * 20).roundToInt() / 20f).coerceIn(MIN_RATE, max) },
+        valueRange = MIN_RATE..max,
         onValueChangeFinished = { onSave(shown) },
     )
 }

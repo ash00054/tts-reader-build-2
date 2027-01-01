@@ -33,6 +33,11 @@ class SettingsStore(context: Context) {
         val images = booleanPreferencesKey("load_images")
         val narrator = intPreferencesKey("narrator_voice")
         val phoneVoice = booleanPreferencesKey("phone_voice")
+        val lockTaps = booleanPreferencesKey("lock_earbud_taps")
+        val autoNext = booleanPreferencesKey("auto_next")
+        val autoPrevious = booleanPreferencesKey("auto_previous")
+        val fallback = booleanPreferencesKey("chapter_fallback")
+        val preload = intPreferencesKey("preload_chapters")
         val activeTab = longPreferencesKey("active_tab")
     }
 
@@ -50,7 +55,7 @@ class SettingsStore(context: Context) {
     suspend fun update(change: (Settings) -> Settings) {
         store.edit { prefs ->
             val next = change(read(prefs))
-            prefs[Keys.speed] = clampRate(next.speed)
+            prefs[Keys.speed] = clampSpeed(next.speed)
             prefs[Keys.pitch] = clampRate(next.pitch)
             prefs[Keys.resume] = next.resumeLast
             prefs[Keys.palette] = next.palette.name
@@ -61,13 +66,18 @@ class SettingsStore(context: Context) {
             prefs[Keys.images] = next.loadImages
             prefs[Keys.narrator] = next.narratorVoice
             prefs[Keys.phoneVoice] = next.phoneVoice
+            prefs[Keys.lockTaps] = next.lockEarbudTaps
+            prefs[Keys.autoNext] = next.autoNext
+            prefs[Keys.autoPrevious] = next.autoPrevious
+            prefs[Keys.fallback] = next.chapterFallback
+            prefs[Keys.preload] = next.preloadChapters.coerceIn(0, MAX_PRELOAD)
         }
     }
 
     private fun read(prefs: Preferences): Settings {
         val d = Settings()
         return Settings(
-            speed = clampRate(prefs[Keys.speed] ?: d.speed),
+            speed = clampSpeed(prefs[Keys.speed] ?: d.speed),
             pitch = clampRate(prefs[Keys.pitch] ?: d.pitch),
             resumeLast = prefs[Keys.resume] ?: d.resumeLast,
             palette = Palette.entries.firstOrNull { it.name == prefs[Keys.palette] } ?: d.palette,
@@ -78,6 +88,11 @@ class SettingsStore(context: Context) {
             loadImages = prefs[Keys.images] ?: d.loadImages,
             narratorVoice = prefs[Keys.narrator] ?: d.narratorVoice,
             phoneVoice = prefs[Keys.phoneVoice] ?: d.phoneVoice,
+            lockEarbudTaps = prefs[Keys.lockTaps] ?: d.lockEarbudTaps,
+            autoNext = prefs[Keys.autoNext] ?: d.autoNext,
+            autoPrevious = prefs[Keys.autoPrevious] ?: d.autoPrevious,
+            chapterFallback = prefs[Keys.fallback] ?: d.chapterFallback,
+            preloadChapters = (prefs[Keys.preload] ?: d.preloadChapters).coerceIn(0, MAX_PRELOAD),
         )
     }
 }
